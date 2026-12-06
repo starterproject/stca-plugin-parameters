@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  STCA:Parameters — persistent double parameters plugin.
+
+  Build the adapter and this plugin, then (from this plugin directory):
+
+    LD_LIBRARY_PATH=../../configurable-adapter/lib/.libs \
+    ../../configurable-adapter/src/starter-configurable-adapter \
+      -c examples/parameters.stca.xml \
+      -p .libs
+
+  STCA HTTP (readonly params):  http://127.0.0.1:8080/data
+  Plugin HTTP (read/write + descriptions): http://127.0.0.1:8081/params
+-->
+<stca version="1">
+  <global>
+    <listen-address>127.0.0.1</listen-address>
+    <listen-port>8082</listen-port>
+    <adapter-name>STCA:Parameters</adapter-name>
+  </global>
+  <plugin name="parameters">
+    <db-path>./params.db</db-path>
+    <listen-address>127.0.0.1</listen-address>
+    <listen-port>8081</listen-port>
+    <parameter name="setpoint">
+      <description>Target temperature</description>
+      <default>21.0</default>
+    </parameter>
+    <parameter name="offset">
+      <description>Calibration offset</description>
+      <default>0.0</default>
+    </parameter>
+  </plugin>
+</stca>

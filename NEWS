@@ -1,0 +1,8 @@
+stca-plugin-parameters NEWS — User visible changes
+
+* Version 0.1.0 (2026-11-15) [Christian Brunello]
+
+- First release: out-of-tree STCA parameters plugin (SQLite store +
+  plugin HTTP API for plant parameters).
+- LGPL-3+; Autotools dist-xz; Texinfo manual (LGPL/GPL/FDL).
+

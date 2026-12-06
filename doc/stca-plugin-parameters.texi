@@ -1,0 +1,489 @@
+\input texinfo
+@c -*-texinfo-*-
+@setfilename stca-plugin-parameters.info
+@settitle STCA Parameters Plugin
+@include version.texi
+
+@paragraphindent 0
+
+@copying
+This manual is for stca-plugin-parameters (version @value{VERSION}),
+an out-of-tree plugin for starter-configurable-adapter.
+
+Copyright @copyright{} 2026 Christian Brunello
+
+@quotation
+Permission is granted to copy, distribute and/or modify this document
+under the terms of the GNU Free Documentation License, Version 1.3 or
+any later version published by the Free Software Foundation;
+with no Invariant Sections, no Front-Cover Texts, and no Back-Cover Texts.
+A copy of the license is included in the section entitled ``GNU Free
+Documentation License''.
+@end quotation
+@end copying
+
+@dircategory System Administration
+@direntry
+* STCA Parameters: (stca-plugin-parameters).  Persistent parameters for STCA.
+@end direntry
+
+@titlepage
+@title STCA Parameters Plugin
+@subtitle Version @value{VERSION}
+@subtitle Persistent double parameters for starter-configurable-adapter
+@author Christian Brunello
+@page
+@vskip 0pt plus 1filll
+@insertcopying
+@end titlepage
+
+@ifnottex
+@node Top
+@top STCA Parameters Plugin
+@insertcopying
+@end ifnottex
+
+@contents
+
+@menu
+* Introduction::
+* Concepts::
+* Building and Installing::
+* Running::
+* Configuration Reference::
+* Persistence::
+* Plugin HTTP Reference::
+* Adapter HTTP Behaviour::
+* Examples Directory::
+* Copying::
+* GNU Free Documentation License::
+* GNU General Public License::
+* GNU Lesser General Public License::
+@end menu
+
+@node Introduction
+@unnumbered Introduction
+
+House rules often need a small set of tunable numbers (comfort
+setpoints, offsets, alert thresholds) that operators can change without
+editing @file{rules.conf}.  I put those knobs in this out-of-tree
+@acronym{STCA} plugin: a fixed set of @code{gdouble} parameters declared
+in @acronym{XML}, persisted in @acronym{SQLite}, and re-emitted into the
+adapter store for @acronym{STCS} and @command{starter-core}.
+
+Parameters are exposed to @acronym{STCA} as @emph{read-only}. A separate
+@acronym{HTTP} server owned by the plugin lets an external source read
+them (including descriptions) and write new values.
+
+The plugin is under the @acronym{LGPL} version 3 or later
+(@pxref{GNU Lesser General Public License}); this manual is under the
+@acronym{FDL} (@pxref{GNU Free Documentation License}).  For the adapter
+itself, see the @cite{STARTER Configurable Adapter} manual.
+
+@node Concepts
+@chapter Concepts
+
+@menu
+* Two HTTP Surfaces::
+* Schema Versus State::
+* Data Flow::
+@end menu
+
+@node Two HTTP Surfaces
+@section Two HTTP Surfaces
+
+The adapter process always exposes the common @acronym{STCA}
+@acronym{HTTP} API (for example @code{GET /data} on the global listen
+port). Parameters from this plugin appear there with
+@code{access} equal to @code{r}. Writes through that API are rejected.
+
+In addition, the plugin binds its own address and port (configured under
+@code{<plugin>}) and serves @code{/params}. That surface carries
+descriptions and accepts writes.
+
+@example
+external writer
+  → PUT /params (plugin HTTP)
+  → SQLite upsert
+  → data-ready (READ only)
+  → STCA store
+  → GET /data (adapter HTTP)
+  → configurable-service / starter
+@end example
+
+@node Schema Versus State
+@section Schema Versus State
+
+@itemize
+@item
+@emph{Schema} lives in the @acronym{XML} configuration: parameter name,
+description, and default value. Descriptions are never sent to
+@acronym{STCA} (the adapter value type is only a double plus access
+flags).
+@item
+@emph{State} lives in @acronym{SQLite}: name and value only. Missing rows
+are seeded from defaults at start; orphan rows (names no longer in
+@acronym{XML}) are deleted at start.
+@end itemize
+
+Only names declared in @acronym{XML} are accepted by the plugin
+@acronym{HTTP} API. There is no dynamic create/delete of parameters in
+this version.
+
+@node Data Flow
+@section Data Flow
+
+@enumerate
+@item
+@code{configure} parses @code{<plugin name="parameters">} into an
+in-memory list of definitions plus @code{db-path} and listen settings.
+@item
+@code{start} opens (or creates) the database, seeds defaults, cleans
+orphans, emits a full read-only batch to @acronym{STCA}, then starts the
+plugin @acronym{HTTP} server.
+@item
+A successful plugin @acronym{HTTP} write updates @acronym{SQLite} and
+re-emits the full batch.
+@item
+@code{stop} shuts down the plugin @acronym{HTTP} server and closes the
+database.
+@end enumerate
+
+The plugin's @code{write_value} virtual method always fails with
+permission denied: @acronym{STCA}-originated writes are not used.
+
+@node Building and Installing
+@chapter Building and Installing
+
+@menu
+* Prerequisites::
+* Build Against a Local Tree::
+* Build Against an Installed Adapter::
+* Building the Manual::
+@end menu
+
+@node Prerequisites
+@section Prerequisites
+
+@itemize
+@item
+@command{starter-configurable-adapter} headers and library (installed, or
+a local build tree)
+@item
+GLib / GObject / GIO / GModule
+@item
+libxml2, json-glib, sqlite3
+@item
+libsoup 3.x (preferred) or libsoup 2.4
+@item
+@command{makeinfo} (Texinfo) to build this manual
+@end itemize
+
+@node Build Against a Local Tree
+@section Build Against a Local Tree
+
+From the plugin source directory, with the adapter already built (paths
+relative to this plugin):
+
+@example
+$ autoreconf -i
+$ ./configure --with-stca=../../configurable-adapter
+$ make
+$ make check
+@end example
+
+The shared module is produced as @file{.libs/parameters.so}.
+
+@node Build Against an Installed Adapter
+@section Build Against an Installed Adapter
+
+@example
+$ ./configure
+$ make
+$ sudo make install
+@end example
+
+The module is installed to
+@file{$(libdir)/starter/configurable-adapter/plugins/parameters.so}.
+The example configuration is installed under
+@file{$(datadir)/starter/configurable-adapter/examples/parameters/}.
+
+@node Building the Manual
+@section Building the Manual
+
+Info and related targets live under @file{doc/}:
+
+@example
+$ make -C doc info
+$ make doc          # PDF, if TeX tooling is available
+@end example
+
+@node Running
+@chapter Running
+
+Load the plugin with the adapter @option{-p} / @option{--plugin-dir}
+(or install it into the default plugin directory) and point
+@option{-c} at a configuration that selects
+@code{<plugin name="parameters">}:
+
+@example
+$ LD_LIBRARY_PATH=../../configurable-adapter/lib/.libs \
+    ../../configurable-adapter/src/starter-configurable-adapter \
+      -c examples/parameters.stca.xml \
+      -p .libs
+@end example
+
+By default the adapter prints @code{WARNING} / @code{CRITICAL} /
+@code{ERROR} only. For plugin diagnostics:
+
+@example
+$ G_MESSAGES_DEBUG=parameters \
+    LD_LIBRARY_PATH=../../configurable-adapter/lib/.libs \
+    ../../configurable-adapter/src/starter-configurable-adapter \
+      -c examples/parameters.stca.xml \
+      -p .libs
+@end example
+
+Or set @code{G_MESSAGES_DEBUG=all} for every log domain.
+
+@node Configuration Reference
+@chapter Configuration Reference
+
+Children of @code{<plugin name="parameters">} are opaque to the adapter
+and parsed only by this plugin.
+
+@menu
+* Runtime Options::
+* Parameter Elements::
+@end menu
+
+@node Runtime Options
+@section Runtime Options
+
+@table @code
+@item db-path
+Path to the @acronym{SQLite} database file. Required. Parent directories
+are created if needed.
+
+@item listen-address
+Bind address for the plugin @acronym{HTTP} server. Required.
+Typically @code{127.0.0.1}.
+
+@item listen-port
+Bind port for the plugin @acronym{HTTP} server. Required. Must be a
+port number from 1 to 65535. This must not collide with the adapter
+global @code{listen-port}.
+@end table
+
+@node Parameter Elements
+@section Parameter Elements
+
+Each parameter is declared as:
+
+@example
+<parameter name="setpoint">
+  <description>Target temperature</description>
+  <default>21.0</default>
+</parameter>
+@end example
+
+@table @code
+@item name
+Attribute on @code{<parameter>}. Required, non-empty, unique within the
+plugin configuration.
+
+@item description
+Required child element. Exposed only on the plugin @acronym{HTTP} API
+(not on @acronym{STCA} @code{/data}).
+
+@item default
+Required child element. Initial numeric value used when seeding the
+database (@code{INSERT OR IGNORE}). Parsed as a floating-point number.
+@end table
+
+At least one @code{<parameter>} is required. Unknown names are rejected
+by the plugin @acronym{HTTP} write endpoints with @code{404}.
+
+@node Persistence
+@chapter Persistence
+
+The database schema is:
+
+@example
+CREATE TABLE IF NOT EXISTS parameters (
+  name TEXT PRIMARY KEY NOT NULL,
+  value REAL NOT NULL
+);
+@end example
+
+Descriptions are @emph{not} stored in the database; they always come
+from the @acronym{XML} configuration.
+
+On @code{start}:
+
+@enumerate
+@item
+Open or create the file at @code{db-path}.
+@item
+Seed missing names with their @acronym{XML} defaults
+(@code{INSERT OR IGNORE}).
+@item
+Delete rows whose names are no longer present in the configuration.
+@end enumerate
+
+Effective value for emit and @acronym{HTTP} reads is the stored row when
+present, otherwise the configured default (after a successful seed, every
+declared name has a row).
+
+@node Plugin HTTP Reference
+@chapter Plugin HTTP Reference
+
+The plugin listens on @code{listen-address}:@code{listen-port}. There is
+no authentication in this version; bind to a loopback address unless you
+protect the port by other means.
+
+All successful responses use @code{Content-Type: application/json}.
+
+@menu
+* GET params::
+* GET params key::
+* PUT params key::
+* PUT params::
+* Plugin HTTP Status Codes::
+@end menu
+
+@node GET params
+@section @code{GET /params}
+
+Returns every configured parameter:
+
+@example
+@{
+  "setpoint": @{
+    "value": 21.0,
+    "description": "Target temperature"
+  @},
+  "offset": @{
+    "value": 0.0,
+    "description": "Calibration offset"
+  @}
+@}
+@end example
+
+@node GET params key
+@section @code{GET /params/<key>}
+
+Returns a single parameter object (@code{value} and @code{description}).
+Unknown @code{<key>} yields @code{404}.
+
+@node PUT params key
+@section @code{PUT}/@code{POST /params/<key>}
+
+Body must be a @acronym{JSON} object with a numeric @code{value} field:
+
+@example
+@{ "value": 22.5 @}
+@end example
+
+On success the value is written to @acronym{SQLite}, a full read-only
+batch is re-emitted to @acronym{STCA}, and the response is the updated
+parameter object (@code{200}).
+
+@node PUT params
+@section @code{PUT}/@code{POST /params}
+
+Bulk update. Body is an object whose members are themselves objects with
+a numeric @code{value}:
+
+@example
+@{
+  "setpoint": @{ "value": 22.5 @},
+  "offset": @{ "value": 0.1 @}
+@}
+@end example
+
+All keys must be known; otherwise the request fails with @code{404} and
+no partial write is applied after the validation pass. On success the
+response is the full @code{GET /params} document.
+
+@node Plugin HTTP Status Codes
+@section Status Codes
+
+@table @code
+@item 200
+Success (reads and writes return a @acronym{JSON} body).
+
+@item 400
+Malformed @acronym{JSON} or missing numeric @code{value}.
+
+@item 404
+Unknown path or unknown parameter name.
+
+@item 500
+Database or internal write failure.
+@end table
+
+@node Adapter HTTP Behaviour
+@chapter Adapter HTTP Behaviour
+
+After emit, the adapter store contains each parameter as:
+
+@example
+"setpoint": @{ "value": 21.0, "access": "r" @}
+@end example
+
+@itemize
+@item
+@code{GET /data} and @code{GET /data/<key>} work as usual on the adapter
+listen port.
+@item
+@code{PUT}/@code{POST /data/...} for these keys returns @code{403}
+(not writable). The plugin does not apply @acronym{STCA} writes.
+@end itemize
+
+Descriptions never appear on the adapter @acronym{API}.
+
+@node Examples Directory
+@chapter Examples Directory
+
+@file{examples/parameters.stca.xml} configures the adapter on
+@code{127.0.0.1:8080} and the plugin @acronym{HTTP} API on
+@code{127.0.0.1:8081}, with a relative @code{db-path} of
+@file{./params.db} and two sample parameters (@code{setpoint},
+@code{offset}).
+
+@example
+$ curl http://127.0.0.1:8080/data
+$ curl http://127.0.0.1:8081/params
+$ curl -X PUT http://127.0.0.1:8081/params/setpoint \
+    -H 'Content-Type: application/json' \
+    -d '@{ "value": 22.5 @}'
+# Adapter write is rejected:
+$ curl -X PUT http://127.0.0.1:8080/data/setpoint \
+    -H 'Content-Type: application/json' \
+    -d '23'
+@end example
+
+@node Copying
+@appendix Copying
+
+This plugin is distributed under the GNU Lesser General Public License
+version 3 or later. See @file{COPYING.LESSER} in the source tree and the
+appendix @ref{GNU Lesser General Public License}.
+
+This manual is released under the GNU Free Documentation License
+version 1.3 or later; see @ref{GNU Free Documentation License}.
+
+@node GNU Free Documentation License
+@appendix GNU Free Documentation License
+@include fdl.texi
+
+@node GNU General Public License
+@appendix GNU General Public License
+@include gpl.texi
+
+@node GNU Lesser General Public License
+@appendix GNU Lesser General Public License
+@include lgpl.texi
+
+@bye

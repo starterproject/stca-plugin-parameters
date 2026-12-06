@@ -1,0 +1,16 @@
+# TODO — known issues / follow-ups
+
+Snapshot after GNU packaging / unit + integration tests (2026-11-15).
+
+## High priority
+
+- [ ] Optional gettext / Italian catalog when needed.
+- [ ] Man page (Info is primary; man optional).
+
+## Medium priority
+
+- [ ] Optional auth on plugin HTTP (currently bind localhost / trusted LAN).
+
+## Low / optional
+
+- [ ] `@dircategory` / `@direntry` polish.
